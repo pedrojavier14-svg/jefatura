@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jefatura - Control de Turnos</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    body { background-color: #020617; color: #f8fafc; font-family: 'Plus Jakarta Sans', sans-serif; min-height: 100vh; }
+    .glass-panel { background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(12px); border: 1px solid rgba(51, 65, 85, 0.5); }
+  </style>
+</head>
+<body class="p-4 flex flex-col items-center pb-20">
+  <main class="w-full max-w-md flex flex-col gap-6">
+    <header class="flex justify-between items-center mt-4 mb-2">
+      <h1 class="text-3xl font-black text-white">JEFATURA</h1>
+    </header>
+
+    <section class="glass-panel p-6 rounded-3xl">
+      <div class="grid grid-cols-2 gap-4 divide-x divide-slate-700/50">
+        <div><span class="text-[10px] text-slate-400 font-bold uppercase">Bruto</span><div id="bruto" class="text-2xl font-black">0.00€</div></div>
+        <div class="pl-5"><span class="text-[10px] text-slate-400 font-bold uppercase">Neto Est.</span><div id="neto" class="text-2xl font-black text-emerald-400">0.00€</div></div>
+      </div>
+      <div class="mt-4 pt-4 border-t border-slate-700/50 space-y-3">
+        <input id="agenteNum" type="text" placeholder="Nº Agente" oninput="localStorage.setItem('numAgente', this.value)" class="w-full bg-slate-800 p-2 rounded-lg text-sm text-white">
+        <input id="irpfInput" type="number" value="15" oninput="render()" class="w-full bg-slate-800 p-2 rounded-lg text-sm text-white" placeholder="IRPF %">
+      </div>
+    </section>
+
+    <section class="glass-panel p-5 rounded-3xl space-y-4">
+      <input id="fecha" type="date" class="w-full p-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white">
+      <select id="tipo" class="w-full p-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white">
+        <option value="Dia">Turno Día</option>
+        <option value="Noche">Turno Noche</option>
+      </select>
+      <input id="horas" type="number" value="12" class="w-full p-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white">
+      <input id="obs" type="text" placeholder="Observaciones" class="w-full p-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white">
+      <button id="btnGuardar" onclick="guardar()" class="w-full bg-blue-600 text-white p-4 rounded-xl font-black uppercase text-sm">Guardar</button>
+    </section>
+
+    <section class="grid grid-cols-2 gap-3">
+      <button onclick="exportarAExcel()" class="glass-panel p-3 rounded-2xl text-xs font-bold text-white">Exportar Excel</button>
+      <button id="btnPdf" onclick="exportarAPDF()" class="glass-panel p-3 rounded-2xl text-xs font-bold text-white"><span id="textoBtnPdf">Generar PDF</span></button>
+    </section>
+    <div id="tabla" class="space-y-3"></div>
+  </main>
+
+  <script>
+    let data = JSON.parse(localStorage.getItem("data")) || [];
+    let isProcessing = false; // Bloqueo para duplicidad
+
+    function guardar() {
+      if (isProcessing) return;
+      isProcessing = true;
+
+      const f = document.getElementById("fecha").value;
+      const h = parseFloat(document.getElementById("horas").value);
+      const t = document.getElementById("tipo").value;
+      const o = document.getElementById("obs").value;
+
+      if (!f) { alert("Fecha obligatoria"); isProcessing = false; return; }
+      
+      const imp = t === "Dia" ? 35 * h : 45 * h;
+      
+      data.push({ id: Date.now(), fecha: f, horas: h, tipo: t, obs: o, importe: imp });
+      persistirYRender();
+      
+      // Limpiar y desbloquear
+      document.getElementById("obs").value = "";
+      setTimeout(() => isProcessing = false, 500);
+    }
+
+    function persistirYRender() {
+      localStorage.setItem("data", JSON.stringify(data));
+      render();
+    }
+
+    function render() {
+      const tabla = document.getElementById("tabla");
+      tabla.innerHTML = "";
+      let bruto = 0;
+      
+      data.sort((a,b) => new Date(b.fecha) - new Date(a.fecha)).forEach(x => {
+        bruto += x.importe;
+        tabla.innerHTML += `<div class="glass-panel p-4 rounded-xl flex justify-between"><div>${x.fecha} - ${x.tipo}</div><div>${x.importe.toFixed(2)}€</div></div>`;
+      });
+      
+      document.getElementById("bruto").innerText = bruto.toFixed(2) + "€";
+      const irpf = document.getElementById("irpfInput").value || 0;
+      document.getElementById("neto").innerText = (bruto * (1 - irpf/100)).toFixed(2) + "€";
+    }
+
+    function exportarAPDF() {
+      if (data.length === 0) return alert("No hay datos");
+      const btn = document.getElementById("textoBtnPdf");
+      btn.innerText = "Generando...";
+
+      // Crear div temporal con estilos inline estrictos
+      const div = document.createElement("div");
+      div.style.padding = "20px";
+      div.style.fontFamily = "Arial, sans-serif";
+      
+      let html = `<h2 style="border-bottom: 2px solid #000;">Reporte Agente</h2><table style="width:100%; border-collapse:collapse;"><thead><tr style="background:#f0f0f0;"><th style="border:1px solid #000; padding:5px;">Fecha</th><th style="border:1px solid #000; padding:5px;">Tipo</th><th style="border:1px solid #000; padding:5px;">Importe</th></tr></thead><tbody>`;
+      
+      data.forEach(x => {
+        html += `<tr><td style="border:1px solid #ccc; padding:5px;">${x.fecha}</td><td style="border:1px solid #ccc; padding:5px;">${x.tipo}</td><td style="border:1px solid #ccc; padding:5px;">${x.importe.toFixed(2)}€</td></tr>`;
+      });
+      
+      html += `</tbody></table>`;
+      div.innerHTML = html;
+      document.body.appendChild(div);
+
+      // Timeout necesario para renderizar antes de capturar
+      setTimeout(() => {
+        html2pdf().from(div).set({
+          margin: 10,
+          filename: 'reporte.pdf',
+          html2canvas: { scale: 2 },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        }).save().then(() => {
+            document.body.removeChild(div);
+            btn.innerText = "Generar PDF";
+        });
+      }, 300);
+    }
+
+    function exportarAExcel() { /* ... tu lógica anterior ... */ }
+    
+    // Inicializar
+    document.getElementById("fecha").value = new Date().toISOString().split('T')[0];
+    document.getElementById("agenteNum").value = localStorage.getItem("numAgente") || "";
+    render();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js');
+}
+
+  </script>
+</body>
+</html>
